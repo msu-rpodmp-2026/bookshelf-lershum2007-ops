@@ -10,6 +10,9 @@ import 'package:bookshelf_console/models/reading_status.dart';
 import 'package:bookshelf_console/storage/library_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:bookshelf_console/models/book_json.dart';
+import 'package:bookshelf_console/services/open_library_service.dart';
+import 'dart:async';
+import 'package:http/http.dart' as http; // Нужен для OpenLibraryService
 
 // ===== Вспомогательные функции вывода в UTF-8 (из ЛР №1-2) =====
 
@@ -175,6 +178,7 @@ Future<void> main(List<String> args) async {
     out('11. Импорт из CSV');
     out('12. Резервная копия');
     out('13. Проверка == и copyWith');
+    out('14. Поиск в Open Library');
     out('0.  Выход');
     outWrite('Выберите действие > ');
 
@@ -366,6 +370,88 @@ Future<void> main(List<String> args) async {
         final Book copy = book1.copyWith(newYear: 2025);
         out('Оригинал: ${book1.year}, копия: ${copy.year}');
         break;
+
+      case '14':
+        {
+          printHeader('Поиск в Open Library');
+          outWrite('Введите поисковый запрос: ');
+          final String query = (stdin.readLineSync(encoding: utf8) ?? '')
+              .trim();
+
+          if (query.isEmpty) {
+            out('[!] Поисковый запрос не может быть пустым.');
+            break;
+          }
+
+          // Создаём сервис и обязательно освобождаем ресурсы в finally
+          final service = OpenLibraryService();
+          try {
+            // Запускаем анимацию ожидания в отдельной микрозадаче
+            bool loading = true;
+            unawaited(
+              Future.doWhile(() async {
+                await Future.delayed(const Duration(milliseconds: 500));
+                if (!loading) return false;
+                stdout.add(utf8.encode('.'));
+                return true;
+              }),
+            );
+
+            out('\nИдёт поиск...');
+
+            // Выполняем поиск с таймаутом внутри сервиса
+            final List<Book> results = await service.search(query);
+            loading = false; // Останавливаем анимацию
+            out('\r'); // Очищаем точки на текущей строке
+
+            if (results.isEmpty) {
+              out('[!] Ничего не найдено по запросу «$query».');
+            } else {
+              out('Найдено ${results.length} книг:\n');
+              for (int i = 0; i < results.length; i++) {
+                out(
+                  '${i + 1}. «${results[i].title}» — ${results[i].author}, '
+                  '${results[i].year} г.',
+                );
+              }
+
+              outWrite('\nВведите номер книги для добавления (0 — отмена): ');
+              final int? choice = int.tryParse(
+                (stdin.readLineSync(encoding: utf8) ?? '').trim(),
+              );
+
+              if (choice != null && choice > 0 && choice <= results.length) {
+                final Book selected = results[choice - 1];
+                lib.add(selected);
+                await saveLibrary(storage, lib); // Автосохранение в JSON
+                out(
+                  '✅ Книга «${selected.title}» добавлена в каталог и сохранена.',
+                );
+              } else {
+                out('Добавление отменено.');
+              }
+            }
+          } on SocketException {
+            out(
+              '[!] Нет соединения с сетью. Проверьте интернет и повторите попытку.',
+            );
+          } on TimeoutException {
+            out(
+              '[!] Сервис Open Library не ответил за 10 секунд. Повторите позже.',
+            );
+          } on FormatException catch (e) {
+            out('[!] Некорректный ответ сервера: ${e.message}');
+          } on http.ClientException catch (e) {
+            // ClientException — правильный класс для ошибок HTTP-клиента
+            out('[!] Ошибка HTTP-запроса: ${e.message}');
+          } catch (e) {
+            // Общая ветка для любых других непредвиденных ошибок
+            out('[!] Произошла ошибка при поиске: $e');
+          } finally {
+            service.dispose(); // Обязательно закрываем клиент!
+          }
+          break;
+        }
 
       case '0':
         running = false;
