@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:bookshelf_console/models/book_json.dart';
 import 'package:bookshelf_console/services/open_library_service.dart';
 import 'dart:async';
+import 'package:http/http.dart' as http;
 
 // ===== Вспомогательные функции вывода в UTF-8 (из ЛР №1-2) =====
 
@@ -440,6 +441,9 @@ Future<void> main(List<String> args) async {
             );
           } on FormatException catch (e) {
             out('[!] Некорректный ответ сервера: ${e.message}');
+          } on http.ClientException catch (e) {
+            // <--- ВОТ ЭТУ СТРОКУ ДОБАВЬ
+            out('[!] Ошибка HTTP-запроса: ${e.message}');
           } on HttpException catch (e) {
             out('[!] Ошибка HTTP-запроса: ${e.message}');
           } catch (e) {
