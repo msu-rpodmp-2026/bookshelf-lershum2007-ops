@@ -12,7 +12,6 @@ import 'package:path/path.dart' as p;
 import 'package:bookshelf_console/models/book_json.dart';
 import 'package:bookshelf_console/services/open_library_service.dart';
 import 'dart:async';
-import 'package:http/http.dart' as http; // Нужен для OpenLibraryService
 
 // ===== Вспомогательные функции вывода в UTF-8 (из ЛР №1-2) =====
 
@@ -385,23 +384,23 @@ Future<void> main(List<String> args) async {
 
           // Создаём сервис и обязательно освобождаем ресурсы в finally
           final service = OpenLibraryService();
+          Timer? loadingTimer; // Таймер для индикатора ожидания
+
           try {
-            // Запускаем анимацию ожидания в отдельной микрозадаче
-            bool loading = true;
-            unawaited(
-              Future.doWhile(() async {
-                await Future.delayed(const Duration(milliseconds: 500));
-                if (!loading) return false;
-                stdout.add(utf8.encode('.'));
-                return true;
-              }),
-            );
+            // Запускаем анимацию ожидания через Timer.periodic
+            loadingTimer = Timer.periodic(const Duration(milliseconds: 500), (
+              _,
+            ) {
+              stdout.add(utf8.encode('.'));
+            });
 
             out('\nИдёт поиск...');
 
             // Выполняем поиск с таймаутом внутри сервиса
             final List<Book> results = await service.search(query);
-            loading = false; // Останавливаем анимацию
+
+            // Останавливаем анимацию УСПЕШНОГО завершения
+            loadingTimer.cancel();
             out('\r'); // Очищаем точки на текущей строке
 
             if (results.isEmpty) {
@@ -441,18 +440,17 @@ Future<void> main(List<String> args) async {
             );
           } on FormatException catch (e) {
             out('[!] Некорректный ответ сервера: ${e.message}');
-          } on http.ClientException catch (e) {
-            // ClientException — правильный класс для ошибок HTTP-клиента
+          } on HttpException catch (e) {
             out('[!] Ошибка HTTP-запроса: ${e.message}');
           } catch (e) {
-            // Общая ветка для любых других непредвиденных ошибок
             out('[!] Произошла ошибка при поиске: $e');
           } finally {
+            // ГАРАНТИРОВАННАЯ остановка индикатора при ЛЮБОМ завершении
+            loadingTimer?.cancel();
             service.dispose(); // Обязательно закрываем клиент!
           }
           break;
         }
-
       case '0':
         running = false;
         await saveLibrary(storage, lib);
